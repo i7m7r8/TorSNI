@@ -1,84 +1,78 @@
-name: Release
-
+name: Release APKs (all arch)
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
-
 permissions:
   contents: write
-
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
-    name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-          - os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-            archive: tar.gz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            archive: zip
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            archive: tar.gz
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
         with:
-          targets: ${{ matrix.target }}
-      - name: Install cross linker (aarch64 linux)
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+          distribution: temurin
+          java-version: "21"
+      - name: Install Android SDK platform 37.2 + build-tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-      - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Package
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin=torsni
-          [ "${{ runner.os }}" = "Windows" ] && bin=torsni.exe
-          stage="torsni-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          mkdir -p "$stage"
-          cp "target/${{ matrix.target }}/release/$bin" "$stage/"
-          cp README.md LICENSE "$stage/" 2>/dev/null || true
-          if [ "${{ matrix.archive }}" = "zip" ]; then
-            7z a "$stage.zip" "$stage" >/dev/null
-          else
-            tar czf "$stage.tar.gz" "$stage"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)
           fi
-      - uses: actions/upload-artifact@v4
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "build-tools;37.0.0" "platforms;android-37.2"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+      - name: Set up Gradle (cache)
+        uses: gradle/actions/setup-gradle@v4
         with:
-          name: torsni-${{ matrix.target }}
-          path: torsni-*.*
+          gradle-version: "9.6.0"
+          cache-read-only: false
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 9.6.0
+      - name: Cache native cores
+        uses: actions/cache@v4
+        with:
+          path: app/libs
+          key: cores-rev-2.21.0
+      - name: Fetch pinned cores + decode keystore
+        run: bash tools/fetch-cores.sh
+      - name: Build release APKs (all arch + universal)
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          for apk in app/build/outputs/apk/release/*.apk; do
+            name=$(basename "$apk")
+            case "$name" in
+              *arm64-v8a*) out=TorSNI-arm64-v8a.apk ;;
+              *armeabi-v7a*) out=TorSNI-armeabi-v7a.apk ;;
+              *x86_64*) out=TorSNI-x86_64.apk ;;
+              *x86*) out=TorSNI-x86.apk ;;
+              *universal*) out=TorSNI-universal.apk ;;
+              *) out="TorSNI-$name" ;;
+            esac
+            cp "$apk" "dist/$out"
+          done
+          ls -lh dist/
+          (cd dist && sha256sum *.apk > sha256sums.txt && cat sha256sums.txt)
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorSNI-release-apks
+          path: dist/
           if-no-files-found: error
-
-  release:
-    name: Publish release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Checksums
-        run: cd dist && sha256sum torsni-* > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+      - name: Publish GitHub Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/sha256sums.txt \
+            --title "TorSNI $GITHUB_REF_NAME" \
+            --notes "TorSNI: pure Tor + custom SNI bridge fronting + bridges. arm64-v8a for most phones; universal works everywhere Tor is bundled."
