@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TorSNI</string>
+    <string name="connect">কানেক্ট</string>
+    <string name="disconnect">ডিসকানেক্ট</string>
+    <string name="connected">কানেক্টেড</string>
+    <string name="disconnected">ডিসকানেক্টেড</string>
+    <string name="connecting">কানেক্ট হচ্ছে\u2026</string>
+    <string name="home">হোম</string>
+    <string name="profiles">প্রোফাইল</string>
+    <string name="bridges">ব্রিজ</string>
+    <string name="logs">লগ</string>
+    <string name="settings">সেটিংস</string>
+    <string name="mode">চেইন মোড</string>
+    <string name="add_profile">প্রোফাইল যোগ</string>
+    <string name="import_link">ব্রিজ QR / text ইমপোর্ট</string>
+    <string name="paste">পেস্ট</string>
+    <string name="save">সেভ</string>
+    <string name="delete">ডিলিট</string>
+    <string name="share">লিংক শেয়ার</string>
+    <string name="custom_sni">কাস্টম SNI</string>
+    <string name="bridge_lines">ব্রিজ লাইন (obfs4 / snowflake / webtunnel), প্রতি লাইনে একটি</string>
+    <string name="bridges_on">ব্রিজ ব্যবহার</string>
+    <string name="get_bridges">ব্রিজ পেতে: bridges.torproject.org বা Telegram @GetBridgesBot। লাইন পেস্ট করুন; built-in snowflake-এ অ্যাকাউন্ট লাগে না।</string>
+    <string name="dns">DNS সার্ভার (টানেলের ভিতর দিয়ে)</string>
+    <string name="ipv6_block">IPv6 leak ব্লক</string>
+    <string name="kill_switch">Kill switch (টানেল পড়লে ট্রাফিক ব্লক)</string>
+    <string name="split">Per-app split tunnel</string>
+    <string name="language">ভাষা</string>
+    <string name="traffic">ট্রাফিক</string>
+    <string name="up">আপ</string>
+    <string name="down">ডাউন</string>
+    <string name="tor_bootstrap">Tor bootstrap</string>
+    <string name="no_profile">কোনো SNI প্রোফাইল সিলেক্ট করা নেই। Profiles-এ যোগ করুন, অথবা Tor only মোড ব্যবহার করুন।</string>
+    <string name="honest">Pure Tor: ধীর (সাধারণত 2\u201310 Mbps), bootstrap-এ এক মিনিট লাগতে পারে। Custom SNI হলো snowflake front / webtunnel host domain; obfs4-এ SNI নেই।</string>
+    <string name="auto_start">বুটে auto-connect</string>
+    <string name="about">সম্পর্কে</string>
+</resources>

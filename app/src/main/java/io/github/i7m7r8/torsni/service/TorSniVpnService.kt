@@ -1,0 +1,178 @@
+package io.github.i7m7r8.torsni.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import io.github.i7m7r8.torsni.MainActivity
+import io.github.i7m7r8.torsni.R
+import io.github.i7m7r8.torsni.core.AppLog
+import io.github.i7m7r8.torsni.core.HevBridge
+import io.github.i7m7r8.torsni.core.Store
+import io.github.i7m7r8.torsni.core.TorManager
+import io.github.i7m7r8.torsni.core.TorMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class TorSniVpnService : VpnService() {
+    companion object {
+        const val ACTION_START = "io.github.i7m7r8.torsni.START"
+        const val ACTION_STOP = "io.github.i7m7r8.torsni.STOP"
+        private const val CHANNEL = "torsni"
+        private const val NOTIF_ID = 1
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+    private var tun: ParcelFileDescriptor? = null
+    private var tor: TorManager? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> { stopAll(); stopSelf() }
+            else -> startAll()
+        }
+        return START_STICKY
+    }
+
+    override fun onRevoke() { stopAll(); super.onRevoke() }
+    override fun onDestroy() { stopAll(); super.onDestroy() }
+
+    private fun startAll() {
+        if (job?.isActive == true) return
+        startForeground(NOTIF_ID, notification(getString(R.string.connecting)))
+        job = scope.launch {
+            val settings = Store.loadSettings(this@TorSniVpnService)
+            val profiles = Store.loadProfiles(this@TorSniVpnService)
+            val profile = profiles.firstOrNull { it.id == Store.selectedId(this@TorSniVpnService) }
+                ?: profiles.firstOrNull()
+            StateBus.update(ConnStatus(ConnState.CONNECTING, settings.mode.label))
+            try {
+                if (settings.mode == TorMode.SNI_FRONT && profile == null) {
+                    AppLog.info("VPN", "No front profile; using built-in snowflake")
+                }
+                // 1) Tor first, bootstrap to 100% before TUN captures traffic,
+                //    so nothing leaks direct while Tor is starting.
+                val tm = TorManager(this@TorSniVpnService).also { tor = it }
+                tm.start(settings, profile) { pct ->
+                    StateBus.patch { it.copy(torBootstrap = pct) }
+                }.getOrThrow()
+                if (!tm.waitBootstrap()) {
+                    throw IllegalStateException(
+                        "Tor bootstrap stuck at ${tm.bootstrap}% — try bridges / another front SNI")
+                }
+                // 2) TUN -> hev -> Tor SOCKS (mapdns: Tor resolves DNS).
+                val builder = Builder()
+                    .setSession("TorSNI")
+                    .setMtu(1500)
+                    .addAddress("198.18.0.1", 30)
+                    .addRoute("0.0.0.0", 0)
+                    .addDnsServer(HevBridge.FAKE_DNS)
+                    .setBlocking(false)
+                if (settings.ipv6Block) {
+                    // Capture IPv6 into TUN; Tor is IPv4/TCP, so v6 is
+                    // blackholed instead of leaking around the tunnel.
+                    builder.addAddress("fc00::1", 126).addRoute("::", 0)
+                }
+                applySplit(builder, settings.splitMode, settings.splitApps)
+                val fd = builder.establish()
+                    ?: throw IllegalStateException("TUN establish failed (VPN permission?)")
+                tun = fd
+                HevBridge.start(HevBridge.writeConfig(this@TorSniVpnService).absolutePath, fd.fd)
+                    .getOrThrow()
+                StateBus.update(ConnStatus(ConnState.CONNECTED, settings.mode.label, 100))
+                notify(getString(R.string.connected) + " · " + settings.mode.label)
+                AppLog.info("VPN", "Connected pure Tor mode=${settings.mode}")
+                // 3) Stats + kill-switch watch: if Tor dies, keep TUN up
+                //    (traffic blackholed, no direct leak) and report.
+                var lastUp = 0L; var lastDown = 0L
+                while (isActive) {
+                    delay(1000)
+                    HevBridge.stats()?.let { (up, down) ->
+                        lastUp = up; lastDown = down
+                        StateBus.patch { it.copy(upBytes = up, downBytes = down) }
+                    }
+                    if (!tm.running) {
+                        AppLog.error("VPN", "Tor process died; TUN kept up (kill switch), no direct leak")
+                        StateBus.patch { it.copy(state = ConnState.ERROR,
+                            message = "Tor died — traffic blocked, reconnect") }
+                        if (!settings.killSwitch) break
+                        // restart Tor once per loop iteration with backoff
+                        delay(5000)
+                        tm.start(settings, profile) { pct ->
+                            StateBus.patch { it.copy(torBootstrap = pct) }
+                        }
+                        if (tm.waitBootstrap(120_000)) {
+                            StateBus.patch { it.copy(state = ConnState.CONNECTED, message = "") }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                AppLog.error("VPN", e.message ?: "failed")
+                StateBus.update(ConnStatus(ConnState.ERROR, message = e.message ?: "failed"))
+                stopAll()
+            }
+        }
+    }
+
+    private fun applySplit(builder: Builder, mode: String, appsCsv: String) {
+        val apps = appsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        try {
+            when (mode) {
+                "only" -> {
+                    if (apps.isEmpty()) builder.addDisallowedApplication(packageName)
+                    apps.forEach { runCatching { builder.addAllowedApplication(it) } }
+                }
+                "bypass" -> {
+                    builder.addDisallowedApplication(packageName)
+                    apps.forEach { runCatching { builder.addDisallowedApplication(it) } }
+                }
+                else -> builder.addDisallowedApplication(packageName)
+            }
+        } catch (e: PackageManager.NameNotFoundException) {
+            AppLog.error("VPN", "Split app not found: ${e.message}")
+        }
+    }
+
+    @Synchronized
+    private fun stopAll() {
+        job?.cancel(); job = null
+        HevBridge.stop()
+        try { tun?.close() } catch (_: Exception) { }
+        tun = null
+        tor?.stop(); tor = null
+        StateBus.update(ConnStatus())
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    private fun notification(text: String): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "TorSNI", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1,
+            Intent(this, TorSniVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("TorSNI").setContentText(text)
+            .setContentIntent(open).setOngoing(true)
+            .addAction(0, getString(R.string.disconnect), stop)
+            .build()
+    }
+
+    private fun notify(text: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text))
+    }
+}

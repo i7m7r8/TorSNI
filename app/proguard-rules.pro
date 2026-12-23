@@ -1,0 +1,3 @@
+-keep class hev.** { *; }
+-keep class org.torproject.** { *; }
+-dontwarn hev.**
