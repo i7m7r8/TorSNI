@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(base: Context) {
         val lang = Store.loadSettings(base).language
-        if (lang == "system") { super.attachBaseContext(base); return }
+        if (lang != "en" && lang != "bn") { super.attachBaseContext(base); return }
         val locale = java.util.Locale.forLanguageTag(lang)
         java.util.Locale.setDefault(locale)
         val cfg = android.content.res.Configuration(base.resources.configuration)
@@ -474,7 +474,7 @@ fun SettingsTab() {
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("system" to "System", "en" to "English", "bn" to "বাংলা", "zh" to "简体中文").forEach { (v, label) ->
+            listOf("system" to "System", "en" to "English", "bn" to "বাংলা").forEach { (v, label) ->
                 FilterChip(selected = s.language == v,
                     onClick = { save(s.copy(language = v)); (ctx as? Activity)?.recreate() }, label = { Text(label) })
             }
