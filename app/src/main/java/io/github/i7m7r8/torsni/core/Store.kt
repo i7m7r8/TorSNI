@@ -46,6 +46,8 @@ object Store {
             splitApps = p.getString("splitApps", "") ?: "",
             language = p.getString("language", "system") ?: "system",
             autoStart = p.getBoolean("autoStart", false),
+            customSni = p.getString("customSni", "www.microsoft.com") ?: "www.microsoft.com",
+            sniTransport = runCatching { FrontTransport.valueOf(p.getString("sniTransport","SNOWFLAKE")!!) }.getOrDefault(FrontTransport.SNOWFLAKE),
         )
     }
 
@@ -54,6 +56,7 @@ object Store {
             .putString("mode", s.mode.name).putString("bridgeLines", s.bridgeLines)
             .putBoolean("ipv6Block", s.ipv6Block).putBoolean("killSwitch", s.killSwitch)
             .putString("splitMode", s.splitMode).putString("splitApps", s.splitApps)
-            .putString("language", s.language).putBoolean("autoStart", s.autoStart).apply()
+            .putString("language", s.language).putBoolean("autoStart", s.autoStart)
+            .putString("customSni", s.customSni).putString("sniTransport", s.sniTransport.name).apply()
     }
 }

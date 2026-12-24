@@ -37,4 +37,12 @@ data class AppSettings(
     val splitApps: String = "",
     val language: String = "system",
     val autoStart: Boolean = false,
+    val customSni: String = "www.microsoft.com",
+    val sniTransport: FrontTransport = FrontTransport.SNOWFLAKE,
 )
+
+object Sni {
+    val presets = listOf("www.microsoft.com","www.google.com","www.cloudflare.com","www.amazon.com","www.wikipedia.org")
+    fun valid(v: String) = v.trim().lowercase().matches(Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"))
+    fun clean(v: String) = v.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/").substringBefore(":")
+}

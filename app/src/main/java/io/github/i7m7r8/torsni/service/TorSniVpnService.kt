@@ -54,8 +54,15 @@ class TorSniVpnService : VpnService() {
         job = scope.launch {
             val settings = Store.loadSettings(this@TorSniVpnService)
             val profiles = Store.loadProfiles(this@TorSniVpnService)
-            val profile = profiles.firstOrNull { it.id == Store.selectedId(this@TorSniVpnService) }
+            val selected = profiles.firstOrNull { it.id == Store.selectedId(this@TorSniVpnService) }
                 ?: profiles.firstOrNull()
+            // Home SNI setting is first-class: it overrides/creates the active front.
+            val profile = if (settings.mode == TorMode.SNI_FRONT)
+                (selected ?: FrontProfile(name = "Custom SNI")).copy(
+                    transport = settings.sniTransport,
+                    customSni = io.github.i7m7r8.torsni.core.Sni.clean(settings.customSni))
+                else selected
+            AppLog.info("SNI", "Active SNI=${profile?.customSni ?: "-"} transport=${profile?.transport?.label ?: "-"} mode=${settings.mode}")
             StateBus.update(ConnStatus(ConnState.CONNECTING, settings.mode.label))
             try {
                 if (settings.mode == TorMode.SNI_FRONT && profile == null) {

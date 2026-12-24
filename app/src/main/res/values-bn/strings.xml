@@ -35,4 +35,9 @@
     <string name="honest">Pure Tor: ধীর (সাধারণত 2\u201310 Mbps), bootstrap-এ এক মিনিট লাগতে পারে। Custom SNI হলো snowflake front / webtunnel host domain; obfs4-এ SNI নেই।</string>
     <string name="auto_start">বুটে auto-connect</string>
     <string name="about">সম্পর্কে</string>
+    <string name="sni_setting">কাস্টম SNI সেটিং</string>
+    <string name="sni_hint">SNI domain, যেমন www.microsoft.com</string>
+    <string name="sni_active">Active SNI</string>
+    <string name="sni_invalid">সঠিক domain দিন (https:// বা path ছাড়া)</string>
+    <string name="sni_note">Snowflake fronts= / WebTunnel sni-imitation= / Meek front=-এ apply হয়। obfs4/vanilla-তে TLS SNI নেই।</string>
 </resources>

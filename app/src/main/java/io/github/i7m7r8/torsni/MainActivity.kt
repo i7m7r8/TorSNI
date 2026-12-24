@@ -80,6 +80,50 @@ fun App() {
     }
 }
 
+
+@Composable
+fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+    val ctx = LocalContext.current
+    var text by remember(settings.customSni) { mutableStateOf(settings.customSni) }
+    val clean = Sni.clean(text); val ok = Sni.valid(clean)
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.sni_setting), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.sni_hint)) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, isError = !ok,
+                supportingText = { Text(if (ok) "${stringResource(R.string.sni_active)}: $clean · ${settings.sniTransport.label}"
+                    else stringResource(R.string.sni_invalid)) })
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()) {
+                listOf(FrontTransport.SNOWFLAKE, FrontTransport.WEBTUNNEL, FrontTransport.MEEK).forEach { t ->
+                    FilterChip(selected = settings.sniTransport == t,
+                        onClick = { val ns = settings.copy(sniTransport = t, mode = TorMode.SNI_FRONT)
+                            Store.saveSettings(ctx, ns); onChange(ns) },
+                        label = { Text(t.label) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Sni.presets.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { preset ->
+                        FilterChip(selected = clean == preset, onClick = { text = preset },
+                            label = { Text(preset.removePrefix("www.")) })
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                val ns = settings.copy(customSni = clean, mode = TorMode.SNI_FRONT)
+                Store.saveSettings(ctx, ns); onChange(ns)
+                AppLog.info("SNI", "Saved custom SNI=$clean transport=${ns.sniTransport.label}")
+            }, enabled = ok, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.save)) }
+            Text(stringResource(R.string.sni_note), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 @Composable
 fun HomeTab() {
     val ctx = LocalContext.current
@@ -112,7 +156,9 @@ fun HomeTab() {
             Spacer(Modifier.height(8.dp))
             Text(status.message, color = MaterialTheme.colorScheme.error)
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+        SniSettingCard(settings) { settings = it }
+        Spacer(Modifier.height(16.dp))
         Button(onClick = {
             if (status.state == ConnState.CONNECTED || status.state == ConnState.CONNECTING) {
                 ctx.startService(Intent(ctx, TorSniVpnService::class.java)
@@ -277,6 +323,9 @@ fun SettingsTab() {
     fun save(ns: AppSettings) { s = ns; Store.saveSettings(ctx, ns) }
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(12.dp))
+        SniSettingCard(s) { s = it }
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.ipv6_block), Modifier.weight(1f))
             Switch(s.ipv6Block, { save(s.copy(ipv6Block = it)) })
