@@ -39,6 +39,7 @@ data class AppSettings(
     val autoStart: Boolean = false,
     val customSni: String = "www.microsoft.com",
     val sniTransport: FrontTransport = FrontTransport.SNOWFLAKE,
+    val autoBridge: Boolean = true,
 )
 
 object Sni {

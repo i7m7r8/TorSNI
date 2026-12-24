@@ -12,6 +12,8 @@ data class ConnStatus(
     val upBytes: Long = 0,
     val downBytes: Long = 0,
     val message: String = "",
+    val bridgePath: String = "",
+    val captchaRequired: Boolean = false,
 )
 
 object StateBus {

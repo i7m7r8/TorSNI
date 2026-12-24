@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,9 @@ import androidx.core.content.ContextCompat
 import io.github.i7m7r8.torsni.core.*
 import io.github.i7m7r8.torsni.service.*
 import io.github.i7m7r8.torsni.ui.TorSniTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,9 +86,54 @@ fun App() {
 
 
 @Composable
+fun CaptchaBridgeLinks() {
+    val ctx = LocalContext.current
+    Text(stringResource(R.string.captcha_note), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error)
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(onClick = {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://bridges.torproject.org/bridges?transport=webtunnel"))) }
+        }) { Text(stringResource(R.string.open_bridges_site)) }
+        OutlinedButton(onClick = {
+            val tg = Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=GetBridgesBot"))
+            runCatching { ctx.startActivity(tg) }.onFailure {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://t.me/GetBridgesBot"))) }
+            }
+        }) { Text(stringResource(R.string.open_getbridges_bot)) }
+    }
+}
+
+@Composable
 fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val ctx = LocalContext.current
     var text by remember(settings.customSni) { mutableStateOf(settings.customSni) }
+    var fetchStatus by remember { mutableStateOf("") }
+    var captcha by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun autoFetch(ns: AppSettings) {
+        if (!ns.autoBridge) return
+        fetchStatus = "…"; captcha = false
+        scope.launch {
+            val wanted = listOf(when (ns.sniTransport) {
+                FrontTransport.WEBTUNNEL -> "webtunnel"
+                FrontTransport.MEEK -> "meek_lite"
+                FrontTransport.OBFS4 -> "obfs4"
+                else -> "snowflake"
+            }, "webtunnel", "snowflake", "obfs4").distinct()
+            val r = withContext(Dispatchers.IO) { BridgeFetcher.refresh(ctx, wanted) }
+            val match = r.lines.count {
+                BridgeBuilder.transportOf(it) == wanted.first() }
+            captcha = match == 0
+            fetchStatus = if (r.lines.isEmpty())
+                "Auto bridge: none fetched (${r.error}) — Snowflake SNI fallback ready"
+            else "Auto bridge: ${r.lines.size} line(s) via ${r.source}" +
+                if (match == 0) " — no ${wanted.first()} yet, Snowflake SNI fallback ready" else ""
+            AppLog.info("Bridges", fetchStatus)
+        }
+    }
     val clean = Sni.clean(text); val ok = Sni.valid(clean)
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -100,7 +149,7 @@ fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                 listOf(FrontTransport.SNOWFLAKE, FrontTransport.WEBTUNNEL, FrontTransport.MEEK).forEach { t ->
                     FilterChip(selected = settings.sniTransport == t,
                         onClick = { val ns = settings.copy(sniTransport = t, mode = TorMode.SNI_FRONT)
-                            Store.saveSettings(ctx, ns); onChange(ns) },
+                            Store.saveSettings(ctx, ns); onChange(ns); autoFetch(ns) },
                         label = { Text(t.label) })
                 }
             }
@@ -116,10 +165,16 @@ fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
             Spacer(Modifier.height(8.dp))
             Button(onClick = {
                 val ns = settings.copy(customSni = clean, mode = TorMode.SNI_FRONT)
-                Store.saveSettings(ctx, ns); onChange(ns)
+                Store.saveSettings(ctx, ns); onChange(ns); autoFetch(ns)
                 AppLog.info("SNI", "Saved custom SNI=$clean transport=${ns.sniTransport.label}")
             }, enabled = ok, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.save)) }
             Text(stringResource(R.string.sni_note), style = MaterialTheme.typography.bodySmall)
+            if (fetchStatus.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(if (fetchStatus == "…") stringResource(R.string.fetching_bridges)
+                    else fetchStatus, style = MaterialTheme.typography.bodySmall)
+            }
+            if (captcha) { Spacer(Modifier.height(6.dp)); CaptchaBridgeLinks() }
         }
     }
 }
@@ -146,6 +201,13 @@ fun HomeTab() {
             ConnState.DISCONNECTED -> stringResource(R.string.disconnected)
         }, style = MaterialTheme.typography.headlineMedium)
         if (status.modeLabel.isNotBlank()) Text(status.modeLabel)
+        if (status.bridgePath.isNotBlank()) {
+            Text("${stringResource(R.string.bridge_path)}: ${status.bridgePath}",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (status.captchaRequired) {
+            Spacer(Modifier.height(8.dp)); CaptchaBridgeLinks()
+        }
         if (status.state == ConnState.CONNECTING || status.torBootstrap in 1..99) {
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(progress = { status.torBootstrap / 100f },
@@ -269,8 +331,36 @@ fun BridgesTab() {
             AppLog.info("QR", "Bridge QR imported")
         }
     }
+    var fetchStatus by remember { mutableStateOf("") }
+    var captcha by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(stringResource(R.string.bridges), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.auto_bridge_note), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            fetchStatus = "…"; captcha = false
+            scope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    BridgeFetcher.refresh(ctx, listOf("webtunnel", "obfs4", "snowflake")) }
+                captcha = r.lines.none { BridgeBuilder.transportOf(it) == "webtunnel" }
+                fetchStatus = if (r.lines.isEmpty())
+                    "Auto bridge: none fetched (${r.error}) — built-in Snowflake fallback ready"
+                else "Auto bridge: ${r.lines.size} line(s) via ${r.source}, cached encrypted"
+                AppLog.info("Bridges", fetchStatus)
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.fetch_bridges_now)) }
+        if (fetchStatus.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(if (fetchStatus == "…") stringResource(R.string.fetching_bridges)
+                else fetchStatus, style = MaterialTheme.typography.bodySmall)
+        }
+        BridgeFetcher.cacheAgeMs(ctx)?.let { age ->
+            Text("Bridge cache age: ${age / 60000} min (encrypted)",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (captcha) { Spacer(Modifier.height(6.dp)); CaptchaBridgeLinks() }
+        Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.get_bridges), style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(settings.bridgeLines,
@@ -338,6 +428,12 @@ fun SettingsTab() {
             Text(stringResource(R.string.auto_start), Modifier.weight(1f))
             Switch(s.autoStart, { save(s.copy(autoStart = it)) })
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.auto_bridge), Modifier.weight(1f))
+            Switch(s.autoBridge, { save(s.copy(autoBridge = it)) })
+        }
+        Text(stringResource(R.string.auto_bridge_note),
+            style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.split), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

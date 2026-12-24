@@ -12,6 +12,10 @@ import androidx.core.app.NotificationCompat
 import io.github.i7m7r8.torsni.MainActivity
 import io.github.i7m7r8.torsni.R
 import io.github.i7m7r8.torsni.core.AppLog
+import io.github.i7m7r8.torsni.core.BridgeFetcher
+import io.github.i7m7r8.torsni.core.BridgePlan
+import io.github.i7m7r8.torsni.core.FetchedBridges
+import io.github.i7m7r8.torsni.core.FrontProfile
 import io.github.i7m7r8.torsni.core.HevBridge
 import io.github.i7m7r8.torsni.core.Store
 import io.github.i7m7r8.torsni.core.TorManager
@@ -36,6 +40,7 @@ class TorSniVpnService : VpnService() {
     private var job: Job? = null
     private var tun: ParcelFileDescriptor? = null
     private var tor: TorManager? = null
+    private var activePlan: BridgePlan? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -68,17 +73,47 @@ class TorSniVpnService : VpnService() {
                 if (settings.mode == TorMode.SNI_FRONT && profile == null) {
                     AppLog.info("VPN", "No front profile; using built-in snowflake")
                 }
-                // 1) Tor first, bootstrap to 100% before TUN captures traffic,
-                //    so nothing leaks direct while Tor is starting.
+                // 1) Auto-fetch bridges (Moat BD/auto -> defaults -> encrypted
+                //    cache -> built-in snowflake). Custom SNI + WebTunnel with
+                //    no webtunnel bridge falls back to Snowflake fronts=<SNI>;
+                //    connect never dead-ends on a missing bridge.
+                val plans = BridgeFetcher.resolvePlans(this@TorSniVpnService, settings, profile)
+                // 2) Tor first, bootstrap to 100% before TUN captures traffic,
+                //    so nothing leaks direct while Tor is starting. On
+                //    bootstrap failure rotate to the next plan.
                 val tm = TorManager(this@TorSniVpnService).also { tor = it }
-                tm.start(settings, profile) { pct ->
-                    StateBus.patch { it.copy(torBootstrap = pct) }
-                }.getOrThrow()
-                if (!tm.waitBootstrap()) {
-                    throw IllegalStateException(
-                        "Tor bootstrap stuck at ${tm.bootstrap}% — try bridges / another front SNI")
+                var bootstrapped = false
+                for ((index, plan) in plans.withIndex()) {
+                    activePlan = plan
+                    StateBus.patch { it.copy(bridgePath = plan.pathLabel,
+                        captchaRequired = plan.captchaRequired, torBootstrap = 0) }
+                    AppLog.info("VPN", "Attempt ${index + 1}/${plans.size}: ${plan.pathLabel}")
+                    val started = tm.start(settings, profile, plan.lines) { pct ->
+                        StateBus.patch { it.copy(torBootstrap = pct) }
+                    }
+                    if (started.isFailure) {
+                        AppLog.error("VPN", "Tor start failed: ${started.exceptionOrNull()?.message}")
+                        continue
+                    }
+                    // Last plan gets the long wait; earlier plans rotate sooner.
+                    val waitMs = if (index == plans.lastIndex) 240_000L else 120_000L
+                    if (tm.waitBootstrap(waitMs)) { bootstrapped = true; break }
+                    AppLog.error("VPN",
+                        "Bootstrap stuck at ${tm.bootstrap}% on '${plan.pathLabel}'; rotating")
+                    tm.stop()
                 }
-                // 2) TUN -> hev -> Tor SOCKS (mapdns: Tor resolves DNS).
+                if (!bootstrapped) {
+                    throw IllegalStateException(
+                        "Tor bootstrap failed on all ${plans.size} bridge plan(s) — " +
+                        "check Logs; fresh bridges: bridges.torproject.org / @GetBridgesBot")
+                }
+                // Last-good: cache the exact lines that bootstrapped.
+                activePlan?.takeIf { it.lines.isNotEmpty() }?.let { plan ->
+                    BridgeFetcher.saveCache(this@TorSniVpnService,
+                        FetchedBridges(plan.lines, "last-good: ${plan.source}",
+                            System.currentTimeMillis()))
+                }
+                // 3) TUN -> hev -> Tor SOCKS (mapdns: Tor resolves DNS).
                 val builder = Builder()
                     .setSession("TorSNI")
                     .setMtu(1500)
@@ -97,10 +132,12 @@ class TorSniVpnService : VpnService() {
                 tun = fd
                 HevBridge.start(HevBridge.writeConfig(this@TorSniVpnService).absolutePath, fd.fd)
                     .getOrThrow()
-                StateBus.update(ConnStatus(ConnState.CONNECTED, settings.mode.label, 100))
+                StateBus.update(ConnStatus(ConnState.CONNECTED, settings.mode.label, 100,
+                    bridgePath = activePlan?.pathLabel ?: "",
+                    captchaRequired = activePlan?.captchaRequired ?: false))
                 notify(getString(R.string.connected) + " · " + settings.mode.label)
                 AppLog.info("VPN", "Connected pure Tor mode=${settings.mode}")
-                // 3) Stats + kill-switch watch: if Tor dies, keep TUN up
+                // 4) Stats + kill-switch watch: if Tor dies, keep TUN up
                 //    (traffic blackholed, no direct leak) and report.
                 var lastUp = 0L; var lastDown = 0L
                 while (isActive) {
@@ -116,7 +153,7 @@ class TorSniVpnService : VpnService() {
                         if (!settings.killSwitch) break
                         // restart Tor once per loop iteration with backoff
                         delay(5000)
-                        tm.start(settings, profile) { pct ->
+                        tm.start(settings, profile, activePlan?.lines) { pct ->
                             StateBus.patch { it.copy(torBootstrap = pct) }
                         }
                         if (tm.waitBootstrap(120_000)) {

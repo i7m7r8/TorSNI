@@ -40,4 +40,12 @@
     <string name="sni_active">Active SNI</string>
     <string name="sni_invalid">Enter a valid domain (no https://, no path)</string>
     <string name="sni_note">Applied to Snowflake fronts= / WebTunnel sni-imitation= / Meek front=. obfs4/vanilla have no TLS SNI.</string>
+    <string name="auto_bridge">Auto-fetch bridges (Tor Moat)</string>
+    <string name="auto_bridge_note">On connect / SNI save, bridges auto-fetch from bridges.torproject.org (Moat, BD then auto country, then defaults), cached encrypted. No WebTunnel bridge? Connect falls back to Snowflake with your SNI as front — never blocked.</string>
+    <string name="fetch_bridges_now">Fetch bridges now</string>
+    <string name="bridge_path">Bridge path</string>
+    <string name="captcha_note">Fresh WebTunnel/obfs4 bridges need CAPTCHA: bridges.torproject.org or Telegram @GetBridgesBot. Paste lines in Bridges tab. Auto fallback keeps connect working meanwhile.</string>
+    <string name="open_bridges_site">Open bridges.torproject.org</string>
+    <string name="open_getbridges_bot">Telegram @GetBridgesBot</string>
+    <string name="fetching_bridges">Fetching bridges\u2026</string>
 </resources>

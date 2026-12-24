@@ -19,6 +19,26 @@ There is no extra proxy core. Custom SNI is real TLS SNI in the Tor
 - **obfs4 / vanilla bridges**: no TLS exists, so no SNI — the app labels
   them "no SNI" instead of faking it.
 
+## Auto bridge fetch (no dead-end connect)
+
+On connect and on custom-SNI save, bridges auto-fetch from the Tor
+Project Moat circumvention API (`bridges.torproject.org/moat/circumvention/
+settings`, country BD then auto, then `defaults`; transports webtunnel /
+snowflake / obfs4). Fetched lines are cached AES-GCM encrypted
+(AndroidKeyStore), refreshed when stale (6h), TCP-probed for reachability
+ordering, and rotated automatically if Tor bootstrap fails on a plan.
+The exact lines that bootstrap become the last-good cache.
+
+Custom SNI + WebTunnel selected but no webtunnel bridge fetched/cached?
+Connect does **not** block: it falls back to built-in Snowflake with
+`fronts=<your SNI>`, labelled honestly in UI and log
+("WebTunnel bridge unavailable → Snowflake front SNI=… (fallback)").
+Fresh webtunnel/obfs4 lines beyond Moat settings require the CAPTCHA at
+https://bridges.torproject.org or Telegram `@GetBridgesBot` — the app
+links there and accepts pasted lines; it never fakes or auto-solves
+CAPTCHA. Direct Moat HTTPS can itself be blocked on censored networks;
+cache + built-in snowflake cover that case.
+
 ## Modes
 
 - Tor direct · Tor + bridges (obfs4/snowflake/webtunnel/vanilla import)

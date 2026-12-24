@@ -40,4 +40,12 @@
     <string name="sni_active">Active SNI</string>
     <string name="sni_invalid">সঠিক domain দিন (https:// বা path ছাড়া)</string>
     <string name="sni_note">Snowflake fronts= / WebTunnel sni-imitation= / Meek front=-এ apply হয়। obfs4/vanilla-তে TLS SNI নেই।</string>
+    <string name="auto_bridge">Auto-fetch bridge (Tor Moat)</string>
+    <string name="auto_bridge_note">Connect / SNI save-এ bridges.torproject.org (Moat, আগে BD পরে auto country, তারপর defaults) থেকে bridge auto-fetch হয়, encrypted cache-এ থাকে। WebTunnel bridge না থাকলে আপনার SNI front দিয়ে Snowflake fallback-এ connect হবে — আটকাবে না।</string>
+    <string name="fetch_bridges_now">এখনই bridge fetch করুন</string>
+    <string name="bridge_path">Bridge path</string>
+    <string name="captcha_note">Fresh WebTunnel/obfs4 bridge-এর জন্য CAPTCHA লাগে: bridges.torproject.org অথবা Telegram @GetBridgesBot। Bridges tab-এ লাইন paste করুন। এর মধ্যে auto fallback-এ connect চলবে।</string>
+    <string name="open_bridges_site">bridges.torproject.org খুলুন</string>
+    <string name="open_getbridges_bot">Telegram @GetBridgesBot</string>
+    <string name="fetching_bridges">Bridge fetch হচ্ছে\u2026</string>
 </resources>

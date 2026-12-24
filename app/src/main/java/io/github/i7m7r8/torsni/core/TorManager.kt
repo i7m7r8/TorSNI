@@ -36,7 +36,8 @@ class TorManager(private val context: Context) {
         return candidates.map { File(dir, it) }.firstOrNull { it.exists() }
     }
 
-    fun buildTorrc(settings: AppSettings, profile: FrontProfile?): String {
+    fun buildTorrc(settings: AppSettings, profile: FrontProfile?,
+                   bridgeLinesOverride: List<String>? = null): String {
         val dataDir = File(context.filesDir, "tor").apply { mkdirs() }
         val sb = StringBuilder()
         sb.appendLine("DataDirectory ${dataDir.absolutePath}")
@@ -54,7 +55,9 @@ class TorManager(private val context: Context) {
         sb.appendLine("GeoIPv6File ${File(context.filesDir, "geoip6").absolutePath}")
 
         val lines = mutableListOf<String>()
-        when (settings.mode) {
+        if (bridgeLinesOverride != null) {
+            lines += bridgeLinesOverride
+        } else when (settings.mode) {
             TorMode.DIRECT -> { }
             TorMode.BRIDGE -> lines += settings.bridgeLines.lines()
             TorMode.SNI_FRONT -> {
@@ -97,12 +100,15 @@ class TorManager(private val context: Context) {
     }
 
     @Synchronized
-    fun start(settings: AppSettings, profile: FrontProfile?, onBootstrap: (Int) -> Unit): Result<Unit> {
+    fun start(settings: AppSettings, profile: FrontProfile?,
+              bridgeLinesOverride: List<String>? = null,
+              onBootstrap: (Int) -> Unit): Result<Unit> {
         stop()
         val bin = torBinary() ?: return Result.failure(IllegalStateException(
             "libtor.so not found for this ABI (tor-android has no x86 build by default; use arm64/universal)"))
         installGeoIp()
-        val torrc = File(context.filesDir, "torrc").apply { writeText(buildTorrc(settings, profile)) }
+        val torrc = File(context.filesDir, "torrc").apply {
+            writeText(buildTorrc(settings, profile, bridgeLinesOverride)) }
         bootstrap = 0
         return try {
             val pb = ProcessBuilder(bin.absolutePath, "-f", torrc.absolutePath).redirectErrorStream(true)
