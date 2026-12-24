@@ -49,6 +49,7 @@ object Store {
             customSni = p.getString("customSni", "www.microsoft.com") ?: "www.microsoft.com",
             sniTransport = runCatching { FrontTransport.valueOf(p.getString("sniTransport","SNOWFLAKE")!!) }.getOrDefault(FrontTransport.SNOWFLAKE),
             autoBridge = p.getBoolean("autoBridge", true),
+            bridgeCountry = p.getString("bridgeCountry", "auto") ?: "auto",
         )
     }
 
@@ -59,6 +60,6 @@ object Store {
             .putString("splitMode", s.splitMode).putString("splitApps", s.splitApps)
             .putString("language", s.language).putBoolean("autoStart", s.autoStart)
             .putString("customSni", s.customSni).putString("sniTransport", s.sniTransport.name)
-            .putBoolean("autoBridge", s.autoBridge).apply()
+            .putBoolean("autoBridge", s.autoBridge).putString("bridgeCountry", s.bridgeCountry).apply()
     }
 }

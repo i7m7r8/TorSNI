@@ -128,9 +128,12 @@ object BridgeFetcher {
      * then auto (server geolocates), then circumvention defaults.
      * Returns empty lines + error when nothing usable came back.
      */
-    fun fetchMoat(transports: List<String>): FetchedBridges {
+    fun fetchMoat(transports: List<String>, cc: String = "bd"): FetchedBridges {
+        // CN mode: country=cn first (GFW-tuned snowflake/webtunnel/obfs4
+        // settings), then auto, then defaults. Manual paste is only an
+        // optional fallback in CN, never required.
         val attempts = listOf(
-            Triple("settings", "bd", "Moat settings (BD)"),
+            Triple("settings", cc, "Moat settings (${cc.uppercase()})"),
             Triple("settings", null, "Moat settings (auto country)"),
             Triple("defaults", null, "Moat defaults"),
         )
@@ -314,7 +317,7 @@ object BridgeFetcher {
             val wanted = when (settings.mode) {
                 TorMode.SNI_FRONT -> listOf(transportName(settings.sniTransport),
                     "webtunnel", "snowflake", "obfs4")
-                else -> listOf("webtunnel", "obfs4", "snowflake")
+                else -> if (settings.bridgeCountry == "cn") listOf("snowflake", "webtunnel", "obfs4") else listOf("webtunnel", "obfs4", "snowflake")
             }.distinct()
             val cache = loadCache(ctx)
             val cacheFresh = cache != null &&
@@ -323,7 +326,7 @@ object BridgeFetcher {
                 AppLog.info("Bridges", "Using fresh encrypted bridge cache (${cache!!.source})")
                 cache
             } else {
-                val fresh = fetchMoat(wanted)
+                val fresh = fetchMoat(wanted, settings.bridgeCountry.takeIf { it != "auto" } ?: "bd")
                 if (fresh.lines.isNotEmpty()) {
                     saveCache(ctx, fresh); fresh
                 } else {
@@ -367,10 +370,24 @@ object BridgeFetcher {
                     fetched?.source ?: "Moat", captcha)
             }
         } else if (fetchedLines.isNotEmpty() && plans.isEmpty()) {
-            plans += BridgePlan(orderByReachability(fetchedLines).take(MAX_LINES),
-                "Auto bridges (${fetchedLines.mapNotNull {
-                    BridgeBuilder.transportOf(it) }.distinct().joinToString()})",
-                fetched?.source ?: "Moat", captcha)
+            // One plan per transport: bootstrap failure rotates
+            // snowflake -> webtunnel -> obfs4 in CN (GFW-blocked
+            // transport must not poison others in one torrc).
+            val order = if (settings.bridgeCountry == "cn")
+                listOf("snowflake", "webtunnel", "obfs4")
+            else listOf("webtunnel", "obfs4", "snowflake", "meek_lite")
+            var added = false
+            for (t in order) {
+                val lines = fetchedLines.filter { BridgeBuilder.transportOf(it) == t }
+                if (lines.isNotEmpty()) {
+                    plans += BridgePlan(orderByReachability(lines).take(MAX_LINES),
+                        "Auto $t bridges (${settings.bridgeCountry.uppercase()})",
+                        fetched?.source ?: "Moat", captcha)
+                    added = true
+                }
+            }
+            if (!added) plans += BridgePlan(orderByReachability(fetchedLines).take(MAX_LINES),
+                "Auto bridges", fetched?.source ?: "Moat", captcha)
         }
 
         // Guaranteed last resort: built-in snowflake, custom SNI as front.
@@ -391,8 +408,8 @@ object BridgeFetcher {
     }
 
     /** SNI-save / manual refresh: fetch now, cache, report summary. */
-    fun refresh(ctx: Context, transports: List<String>): FetchedBridges {
-        val fresh = fetchMoat(transports)
+    fun refresh(ctx: Context, transports: List<String>, country: String = "bd"): FetchedBridges {
+        val fresh = fetchMoat(transports, country)
         if (fresh.lines.isNotEmpty()) saveCache(ctx, fresh)
         return fresh
     }

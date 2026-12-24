@@ -10,7 +10,13 @@ import java.io.File
  * Tor is TCP-only: non-DNS UDP/QUIC is dropped, never leaked direct.
  */
 object HevBridge {
-    const val FAKE_DNS = "198.18.0.2"
+    // hev docs: mapdns address should be a real/public DNS address the
+    // system would use; queries to it inside TUN are intercepted and
+    // answered with fake IPs, hostname later passed to Tor SOCKS5 in
+    // domain form. 198.18.0.2 inside the TUN /30 was not reliably
+    // intercepted on Android (apps fell back to real-IP connects ->
+    // Tor "giving only an IP" warn flood, device log 2026-12-24).
+    const val FAKE_DNS = "8.8.8.8"
     fun isAvailable(): Boolean = try { Class.forName("hev.htproxy.TProxyService"); true }
         catch (_: Exception) { false } catch (_: LinkageError) { false }
 
@@ -25,11 +31,12 @@ object HevBridge {
               port: ${TorManager.SOCKS_PORT}
               address: 127.0.0.1
               udp: 'udp'
+              domain-address-type: unspec
             mapdns:
               address: $FAKE_DNS
               port: 53
-              network: 240.0.0.0
-              netmask: 240.0.0.0
+              network: 100.64.0.0
+              netmask: 255.192.0.0
               cache-size: 10000
             misc:
               task-stack-size: 81920

@@ -123,7 +123,7 @@ fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                 FrontTransport.OBFS4 -> "obfs4"
                 else -> "snowflake"
             }, "webtunnel", "snowflake", "obfs4").distinct()
-            val r = withContext(Dispatchers.IO) { BridgeFetcher.refresh(ctx, wanted) }
+            val r = withContext(Dispatchers.IO) { BridgeFetcher.refresh(ctx, wanted, ns.bridgeCountry.takeIf { it != "auto" } ?: "bd") }
             val match = r.lines.count {
                 BridgeBuilder.transportOf(it) == wanted.first() }
             captcha = match == 0
@@ -434,6 +434,17 @@ fun SettingsTab() {
         }
         Text(stringResource(R.string.auto_bridge_note),
             style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.bridge_country), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto" to "Auto", "bd" to "BD", "cn" to "CN 中国").forEach { (v, label) ->
+                FilterChip(selected = s.bridgeCountry == v,
+                    onClick = { save(s.copy(bridgeCountry = v, autoBridge = true,
+                        mode = if (v == "cn" && s.mode == TorMode.DIRECT) TorMode.BRIDGE else s.mode)) },
+                    label = { Text(label) })
+            }
+        }
+        Text(stringResource(R.string.cn_mode_note), style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.split), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -120,6 +120,7 @@ class TorSniVpnService : VpnService() {
                     .addAddress("198.18.0.1", 30)
                     .addRoute("0.0.0.0", 0)
                     .addDnsServer(HevBridge.FAKE_DNS)
+                    .addRoute(HevBridge.FAKE_DNS, 32)
                     .setBlocking(false)
                 if (settings.ipv6Block) {
                     // Capture IPv6 into TUN; Tor is IPv4/TCP, so v6 is
@@ -136,7 +137,7 @@ class TorSniVpnService : VpnService() {
                     bridgePath = activePlan?.pathLabel ?: "",
                     captchaRequired = activePlan?.captchaRequired ?: false))
                 notify(getString(R.string.connected) + " · " + settings.mode.label)
-                AppLog.info("VPN", "Connected pure Tor mode=${settings.mode}")
+                AppLog.info("VPN", "Connected pure Tor mode=${settings.mode} DNS=mapdns fake-IP 100.64.0.0/10 via ${HevBridge.FAKE_DNS} hostname-to-Tor country=${settings.bridgeCountry}")
                 // 4) Stats + kill-switch watch: if Tor dies, keep TUN up
                 //    (traffic blackholed, no direct leak) and report.
                 var lastUp = 0L; var lastDown = 0L

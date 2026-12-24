@@ -48,4 +48,6 @@
     <string name="open_bridges_site">Open bridges.torproject.org</string>
     <string name="open_getbridges_bot">Telegram @GetBridgesBot</string>
     <string name="fetching_bridges">Fetching bridges\u2026</string>
+    <string name="bridge_country">Bridge country / auto mode</string>
+    <string name="cn_mode_note">CN mode: no manual bridge paste needed. Auto-fetches Moat country=cn bridges and rotates Snowflake, WebTunnel, obfs4, then built-in Snowflake. Manual paste is optional fallback only. Honest limit: GFW can block Moat/bridges at times; no mode guarantees connect in CN.</string>
 </resources>

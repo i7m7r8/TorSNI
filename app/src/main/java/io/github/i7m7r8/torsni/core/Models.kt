@@ -40,6 +40,7 @@ data class AppSettings(
     val customSni: String = "www.microsoft.com",
     val sniTransport: FrontTransport = FrontTransport.SNOWFLAKE,
     val autoBridge: Boolean = true,
+    val bridgeCountry: String = "auto", // auto | bd | cn (China auto mode)
 )
 
 object Sni {
