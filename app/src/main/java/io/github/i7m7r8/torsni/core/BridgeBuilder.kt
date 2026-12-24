@@ -28,11 +28,20 @@ object BridgeBuilder {
         if (sni.isBlank() || !profile.transport.hasTlsSni) return line
         return when (profile.transport) {
             FrontTransport.SNOWFLAKE -> {
-                // Replace fronts=/front= with the user's custom SNI domain.
-                var out = line.replace(Regex("fronts=[^ ]+"), "fronts=$sni")
-                if (!out.contains("fronts=")) out = out.replace(Regex("front=[^ ]+"), "front=$sni")
-                if (!out.contains("front")) out += " fronts=$sni"
-                out
+                // fronts= must be a CDN77-served domain; arbitrary custom
+                // SNI here is rejected and bootstrap stalls at 10%
+                // (device-proven). Keep working built-in fronts unless
+                // the custom SNI is a known snowflake front.
+                if (!Sni.isSnowflakeFront(sni)) {
+                    AppLog.error("SNI", "Custom SNI=$sni is not a valid Snowflake CDN front; " +
+                        "keeping built-in fronts (auto-corrected). Custom SNI applies via WebTunnel sni-imitation.")
+                    line
+                } else {
+                    var out = line.replace(Regex("fronts=[^ ]+"), "fronts=$sni")
+                    if (!out.contains("fronts=")) out = out.replace(Regex("front=[^ ]+"), "front=$sni")
+                    if (!out.contains("front")) out += " fronts=$sni"
+                    out
+                }
             }
             FrontTransport.WEBTUNNEL -> {
                 // lyrebird >=0.7: sni-imitation= sets wire TLS SNI to the
@@ -43,9 +52,9 @@ object BridgeBuilder {
                 "$out sni-imitation=$sni"
             }
             FrontTransport.MEEK -> {
-                // front= is visible SNI/Host; must be same CDN as url=.
-                if (line.contains("front=")) line.replace(Regex("front=[^ ]+"), "front=$sni")
-                else "$line front=$sni"
+                // front= must be same CDN as url=; arbitrary SNI breaks it.
+                AppLog.error("SNI", "Meek front kept as bridge line value; custom SNI=$sni not applied (same-CDN only)")
+                line
             }
             else -> line
         }

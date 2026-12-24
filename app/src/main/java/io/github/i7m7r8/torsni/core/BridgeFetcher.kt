@@ -364,9 +364,18 @@ object BridgeFetcher {
             val other = fetchedLines.filter {
                 BridgeBuilder.transportOf(it) != transportName(transport) }
             if (other.isNotEmpty()) {
-                plans += BridgePlan(orderByReachability(other).take(MAX_LINES),
+                // WebTunnel lines here still get true custom SNI via
+                // sni-imitation=; snowflake keeps valid CDN fronts.
+                val mapped = orderByReachability(other).take(MAX_LINES).map { line ->
+                    when (BridgeBuilder.transportOf(line)) {
+                        "webtunnel" -> applySniTo(line, FrontTransport.WEBTUNNEL, sni)
+                        "snowflake" -> applySniTo(line, FrontTransport.SNOWFLAKE, sni)
+                        else -> line
+                    }
+                }
+                plans += BridgePlan(mapped,
                     "Auto bridges fallback (${other.mapNotNull {
-                        BridgeBuilder.transportOf(it) }.distinct().joinToString()})",
+                        BridgeBuilder.transportOf(it) }.distinct().joinToString()}) + SNI=$sni",
                     fetched?.source ?: "Moat", captcha)
             }
         } else if (fetchedLines.isNotEmpty() && plans.isEmpty()) {
@@ -393,13 +402,20 @@ object BridgeFetcher {
         // Guaranteed last resort: built-in snowflake, custom SNI as front.
         val snowflakeLine = applySniTo(
             BridgeBuilder.BUILTIN_SNOWFLAKE, FrontTransport.SNOWFLAKE, sni)
-        val fallbackLabel = if (settings.mode == TorMode.SNI_FRONT &&
-            settings.sniTransport == FrontTransport.WEBTUNNEL)
-            "WebTunnel bridge unavailable → Snowflake front SNI=$sni (fallback)"
-        else "Built-in Snowflake front SNI=$sni"
+        val fallbackLabel = when {
+            settings.mode == TorMode.SNI_FRONT && !Sni.isSnowflakeFront(sni) ->
+                "Built-in Snowflake (valid CDN front; custom SNI=$sni via WebTunnel only)"
+            settings.mode == TorMode.SNI_FRONT &&
+                settings.sniTransport == FrontTransport.WEBTUNNEL ->
+                "WebTunnel bridge unavailable \u2192 Snowflake front SNI=$sni (fallback)"
+            else -> "Built-in Snowflake front SNI=$sni"
+        }
         if (plans.none { it.lines.contains(snowflakeLine) }) {
             plans += BridgePlan(listOf(snowflakeLine), fallbackLabel, "built-in", captcha)
         }
+        // Final fallback: direct Tor, so connect can still succeed when
+        // every bridge/front is rejected (labelled, never silent).
+        plans += BridgePlan(emptyList(), "Tor direct (fallback, no bridge/SNI)", "direct-fallback", captcha)
         plans.forEachIndexed { i, p ->
             AppLog.info("Bridges", "Plan ${i + 1}: ${p.pathLabel} [${p.source}] " +
                 "${p.lines.size} line(s)")

@@ -50,4 +50,9 @@
     <string name="fetching_bridges">Fetching bridges\u2026</string>
     <string name="bridge_country">Bridge country / auto mode</string>
     <string name="cn_mode_note">CN mode: no manual bridge paste needed. Auto-fetches Moat country=cn bridges and rotates Snowflake, WebTunnel, obfs4, then built-in Snowflake. Manual paste is optional fallback only. Honest limit: GFW can block Moat/bridges at times; no mode guarantees connect in CN.</string>
+    <string name="app_title">TorSNI — pure Tor + custom SNI</string>
+    <string name="mode_direct">Tor direct</string>
+    <string name="mode_bridge">Tor + bridges</string>
+    <string name="mode_sni">Tor + custom SNI front</string>
+    <string name="sni_snowflake_warn">Snowflake front must be a CDN domain (www.cdn77.com); this SNI will apply via WebTunnel, Snowflake keeps its valid front so connect works.</string>
 </resources>

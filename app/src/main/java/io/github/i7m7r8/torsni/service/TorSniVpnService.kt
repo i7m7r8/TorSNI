@@ -96,10 +96,11 @@ class TorSniVpnService : VpnService() {
                         continue
                     }
                     // Last plan gets the long wait; earlier plans rotate sooner.
-                    val waitMs = if (index == plans.lastIndex) 240_000L else 120_000L
+                    val waitMs = if (index == plans.lastIndex) 240_000L else 90_000L // stall detector rotates at 30s no-progress
                     if (tm.waitBootstrap(waitMs)) { bootstrapped = true; break }
                     AppLog.error("VPN",
-                        "Bootstrap stuck at ${tm.bootstrap}% on '${plan.pathLabel}'; rotating")
+                        "Bootstrap stuck at ${tm.bootstrap}% on '${plan.pathLabel}'; rotating. " +
+                        "Bridge error: ${tm.lastBridgeError.ifBlank { "none logged" }}")
                     tm.stop()
                 }
                 if (!bootstrapped) {

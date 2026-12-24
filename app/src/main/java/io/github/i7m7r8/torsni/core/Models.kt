@@ -45,6 +45,15 @@ data class AppSettings(
 
 object Sni {
     val presets = listOf("www.microsoft.com","www.google.com","www.cloudflare.com","www.amazon.com","www.wikipedia.org")
+    // Snowflake fronts= must be a domain the snowflake broker's CDN
+    // (CDN77) actually serves; an arbitrary custom SNI (e.g.
+    // www.microsoft.com) is rejected by the CDN and bootstrap stalls
+    // at 10%. Only these known Tor Browser fronts may be used as
+    // snowflake fronts=; any other custom SNI is applied via
+    // WebTunnel sni-imitation= instead, and snowflake keeps its
+    // working built-in fronts (auto-corrected, labelled in UI/log).
+    val snowflakeFronts = listOf("www.cdn77.com", "www.phpmyadmin.net")
+    fun isSnowflakeFront(v: String) = clean(v) in snowflakeFronts
     fun valid(v: String) = v.trim().lowercase().matches(Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"))
     fun clean(v: String) = v.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/").substringBefore(":")
 }

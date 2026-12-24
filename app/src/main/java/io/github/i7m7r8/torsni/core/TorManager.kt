@@ -18,6 +18,7 @@ class TorManager(private val context: Context) {
     private var process: Process? = null
     @Volatile var bootstrap: Int = 0; private set
     @Volatile var running: Boolean = false; private set
+    @Volatile var lastBridgeError: String = ""; private set
 
     fun torBinary(): File? {
         val dir = File(context.applicationInfo.nativeLibraryDir)
@@ -67,7 +68,7 @@ class TorManager(private val context: Context) {
             }
         }
         val clean = lines.map { it.trim() }.filter { it.isNotBlank() }
-        if (settings.mode != TorMode.DIRECT && clean.isNotEmpty()) {
+        if (clean.isNotEmpty()) {
             sb.appendLine("UseBridges 1")
             clean.mapNotNull { BridgeBuilder.transportOf(it) }.toSet().forEach { t ->
                 val front = if (t == "snowflake") profile?.customSni ?: "" else ""
@@ -119,6 +120,9 @@ class TorManager(private val context: Context) {
                 try {
                     proc.inputStream.bufferedReader().forEachLine { line ->
                         AppLog.info("Tor", line.take(300))
+                        if (line.contains("[warn]") || line.contains("[err]") ||
+                            line.contains("bridge", true) && line.contains("fail", true))
+                            lastBridgeError = line.take(300)
                         Regex("Bootstrapped (\\d+)%").find(line)?.let {
                             bootstrap = it.groupValues[1].toInt(); onBootstrap(bootstrap)
                         }
@@ -133,11 +137,21 @@ class TorManager(private val context: Context) {
         }
     }
 
-    fun waitBootstrap(timeoutMs: Long = 240_000): Boolean {
+    /** Wait for bootstrap; rotate fast on stall: no progress for
+     *  [stallMs] while below 50% (10% = bridge/front rejected) returns
+     *  false early instead of burning the full timeout. */
+    fun waitBootstrap(timeoutMs: Long = 240_000, stallMs: Long = 30_000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
+        var lastPct = bootstrap; var lastProgressAt = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline) {
             if (bootstrap >= 100) return true
             if (!running) return false
+            if (bootstrap != lastPct) { lastPct = bootstrap; lastProgressAt = System.currentTimeMillis() }
+            else if (bootstrap < 50 && System.currentTimeMillis() - lastProgressAt > stallMs) {
+                AppLog.error("Tor", "Bootstrap stall at $bootstrap% for ${stallMs / 1000}s; " +
+                    "last bridge error: ${lastBridgeError.ifBlank { "none logged" }}")
+                return false
+            }
             Thread.sleep(500)
         }
         return bootstrap >= 100

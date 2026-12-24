@@ -36,6 +36,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        val lang = Store.loadSettings(base).language
+        if (lang == "system") { super.attachBaseContext(base); return }
+        val locale = java.util.Locale.forLanguageTag(lang)
+        java.util.Locale.setDefault(locale)
+        val cfg = android.content.res.Configuration(base.resources.configuration)
+        cfg.setLocale(locale)
+        super.attachBaseContext(base.createConfigurationContext(cfg))
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -61,7 +70,7 @@ fun App() {
     var tab by remember { mutableIntStateOf(0) }
     val tabs = listOf(R.string.home, R.string.profiles, R.string.bridges, R.string.logs, R.string.settings)
     Scaffold(
-        topBar = { TopAppBar(title = { Text("TorSNI — pure Tor + custom SNI") }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.app_title)) }) },
         bottomBar = {
             NavigationBar {
                 tabs.forEachIndexed { i, res ->
@@ -107,7 +116,7 @@ fun CaptchaBridgeLinks() {
 }
 
 @Composable
-fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+fun SniSettingCard(settings: AppSettings, compact: Boolean = false, onChange: (AppSettings) -> Unit) {
     val ctx = LocalContext.current
     var text by remember(settings.customSni) { mutableStateOf(settings.customSni) }
     var fetchStatus by remember { mutableStateOf("") }
@@ -137,8 +146,8 @@ fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val clean = Sni.clean(text); val ok = Sni.valid(clean)
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.sni_setting), style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.padding(if (compact) 12.dp else 16.dp)) {
+            Text(stringResource(R.string.sni_setting), style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.sni_hint)) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true, isError = !ok,
@@ -153,6 +162,11 @@ fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                         label = { Text(t.label) })
                 }
             }
+            if (settings.sniTransport == FrontTransport.SNOWFLAKE && ok && !Sni.isSnowflakeFront(clean)) {
+                Text(stringResource(R.string.sni_snowflake_warn), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
+            if (!compact) {
             Spacer(Modifier.height(6.dp))
             Sni.presets.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -162,13 +176,14 @@ fun SniSettingCard(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                     }
                 }
             }
+            }
             Spacer(Modifier.height(8.dp))
             Button(onClick = {
                 val ns = settings.copy(customSni = clean, mode = TorMode.SNI_FRONT)
                 Store.saveSettings(ctx, ns); onChange(ns); autoFetch(ns)
                 AppLog.info("SNI", "Saved custom SNI=$clean transport=${ns.sniTransport.label}")
             }, enabled = ok, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.save)) }
-            Text(stringResource(R.string.sni_note), style = MaterialTheme.typography.bodySmall)
+            if (!compact) Text(stringResource(R.string.sni_note), style = MaterialTheme.typography.bodySmall)
             if (fetchStatus.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(if (fetchStatus == "…") stringResource(R.string.fetching_bridges)
@@ -193,7 +208,8 @@ fun HomeTab() {
     }
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(24.dp))
+        SniSettingCard(settings, compact = true) { settings = it }
+        Spacer(Modifier.height(16.dp))
         Text(when (status.state) {
             ConnState.CONNECTED -> stringResource(R.string.connected)
             ConnState.CONNECTING -> stringResource(R.string.connecting)
@@ -219,8 +235,6 @@ fun HomeTab() {
             Text(status.message, color = MaterialTheme.colorScheme.error)
         }
         Spacer(Modifier.height(16.dp))
-        SniSettingCard(settings) { settings = it }
-        Spacer(Modifier.height(16.dp))
         Button(onClick = {
             if (status.state == ConnState.CONNECTED || status.state == ConnState.CONNECTING) {
                 ctx.startService(Intent(ctx, TorSniVpnService::class.java)
@@ -243,7 +257,7 @@ fun HomeTab() {
                 RadioButton(selected = settings.mode == m, onClick = {
                     settings = settings.copy(mode = m); Store.saveSettings(ctx, settings)
                 })
-                Text(m.label)
+                Text(stringResource(when (m) { TorMode.DIRECT -> R.string.mode_direct; TorMode.BRIDGE -> R.string.mode_bridge; TorMode.SNI_FRONT -> R.string.mode_sni }))
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -460,9 +474,9 @@ fun SettingsTab() {
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("system" to "System", "en" to "English", "bn" to "বাংলা").forEach { (v, label) ->
+            listOf("system" to "System", "en" to "English", "bn" to "বাংলা", "zh" to "简体中文").forEach { (v, label) ->
                 FilterChip(selected = s.language == v,
-                    onClick = { save(s.copy(language = v)) }, label = { Text(label) })
+                    onClick = { save(s.copy(language = v)); (ctx as? Activity)?.recreate() }, label = { Text(label) })
             }
         }
         Spacer(Modifier.height(16.dp))
